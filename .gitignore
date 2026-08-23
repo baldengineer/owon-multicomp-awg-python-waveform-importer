@@ -32,6 +32,7 @@ htmlcov/
 # Project datasheets
 datasheets/
 old code/
+AWG_Frequency_Integration_Guide.md
 
 # Environment variables and secrets
 .env
