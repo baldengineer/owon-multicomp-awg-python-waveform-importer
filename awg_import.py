@@ -97,6 +97,7 @@ class Waveform:
     high_voltage: float
     sample_rate_sa: float
     frequency_hz: float
+    awg_frequency_hz: float
 
     @property
     def sample_count(self) -> int:
@@ -138,6 +139,38 @@ def _finite_number(value: Any, field: str) -> float:
     if not math.isfinite(converted):
         raise ValueError(f"{field} must be a finite number")
     return converted
+
+
+def _awg_frequency_from_document(project: dict[str, Any], waveform_frequency_hz: float) -> float:
+    """Return the AWG repetition frequency, supporting both ArbDraw formats."""
+    awg = project.get("AWG")
+    if not isinstance(awg, dict):
+        warnings.warn(
+            "ArbDraw file uses the older format without AWG frequency settings; "
+            "using waveform.frequencyHz for the AWG frequency",
+            UserWarning,
+            stacklevel=3,
+        )
+        return waveform_frequency_hz
+
+    if "frequencyHz" in awg:
+        frequency_hz = _finite_number(awg["frequencyHz"], "AWG.frequencyHz")
+    elif "periodSeconds" in awg:
+        period_seconds = _finite_number(awg["periodSeconds"], "AWG.periodSeconds")
+        if period_seconds <= 0:
+            raise ValueError("AWG.periodSeconds must be greater than zero")
+        frequency_hz = 1.0 / period_seconds
+    else:
+        warnings.warn(
+            "ArbDraw file uses the older format without AWG frequency settings; "
+            "using waveform.frequencyHz for the AWG frequency",
+            UserWarning,
+            stacklevel=3,
+        )
+        return waveform_frequency_hz
+    if frequency_hz <= 0:
+        raise ValueError("AWG.frequencyHz must be greater than zero")
+    return frequency_hz
 
 
 def waveform_from_document(project: dict[str, Any], config: Config) -> Waveform:
@@ -182,11 +215,13 @@ def waveform_from_document(project: dict[str, Any], config: Config) -> Waveform:
     frequency_hz = _finite_number(waveform.get("frequencyHz"), "waveform.frequencyHz")
     if frequency_hz <= 0:
         raise ValueError("waveform.frequencyHz must be greater than zero")
+    awg_frequency_hz = _awg_frequency_from_document(project, frequency_hz)
     name = project.get("name", "Imported waveform")
     return Waveform(name=name if isinstance(name, str) else str(name),
                     waveform_type=waveform.get("type", "custom") if isinstance(waveform.get("type", "custom"), str) else "custom",
                     values=tuple(converted_values), low_voltage=low_voltage, high_voltage=high_voltage,
-                    sample_rate_sa=sample_rate_msa * 1_000_000.0, frequency_hz=frequency_hz)
+                    sample_rate_sa=sample_rate_msa * 1_000_000.0, frequency_hz=frequency_hz,
+                    awg_frequency_hz=awg_frequency_hz)
 
 
 def load_arbdraw_json(path: str | Path, config: Config) -> Waveform:
@@ -267,6 +302,7 @@ def load_csv(
         high_voltage=high_voltage,
         sample_rate_sa=sample_rate_sa,
         frequency_hz=sample_rate_sa / len(values),
+        awg_frequency_hz=sample_rate_sa / len(values),
     )
 
 
@@ -611,12 +647,17 @@ def parse_args() -> argparse.Namespace:
         help="leave the selected channel enabled after a completely successful import",
     )
     parser.add_argument(
+        "--disable-output",
+        action="store_true",
+        help="turn off the selected channel without importing a waveform",
+    )
+    parser.add_argument(
         "--frequency",
         "--frequency-hz",
         dest="frequency_hz",
         type=float,
-        default=defaults["frequency_hz"],
-        help="override the JSON frequencyHz value in Hz",
+        default=None,
+        help="override the JSON AWG frequencyHz or periodSeconds value in Hz",
     )
     parser.add_argument(
         "--amplitude",
@@ -639,6 +680,10 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> int:
     args = parse_args()
+    disable_output = getattr(args, "disable_output", False)
+    if args.enable_output and disable_output:
+        print("--enable-output and --disable-output cannot be used together", file=sys.stderr)
+        return 2
     try:
         cli_defaults = load_defaults(args.defaults_file)
         config = Config.from_defaults({**cli_defaults, "timeout_ms": args.visa_timeout_ms})
@@ -694,6 +739,18 @@ def main() -> int:
         print(f"Channel {args.channel} output: {args.output.upper()}")
         return 0
 
+    if args.waveform_file is None and (args.enable_output or disable_output):
+        if args.visa_timeout_ms <= 0:
+            print("--visa-timeout-ms must be greater than zero", file=sys.stderr)
+            return 2
+        try:
+            set_output_state(args.resource, args.visa_timeout_ms, args.channel, args.enable_output)
+        except RuntimeError as exc:
+            print(f"Could not set channel {args.channel} output: {exc}", file=sys.stderr)
+            return 1
+        print(f"Channel {args.channel} output: {'ON' if args.enable_output else 'OFF'}")
+        return 0
+
     if args.waveform_file is None:
         print("A waveform file is required", file=sys.stderr)
         return 2
@@ -741,7 +798,7 @@ def main() -> int:
             else args.offset_voltage
         )
         frequency_hz = (
-            waveform.frequency_hz
+            waveform.awg_frequency_hz
             if args.frequency_hz is None
             else args.frequency_hz
         )

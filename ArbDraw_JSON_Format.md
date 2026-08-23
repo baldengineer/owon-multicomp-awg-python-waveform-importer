@@ -18,6 +18,9 @@ The current format identifier is:
   "schema": "arbdraw.waveform",
   "version": 1,
   "name": "One Cycle Example",
+  "AWG": {
+    "frequencyHz": 125
+  },
   "waveform": {
     "type": "sine",
     "highVoltage": 1,
@@ -50,6 +53,7 @@ The current format identifier is:
 | `schema` | string | Yes | Must be exactly `arbdraw.waveform`. |
 | `version` | number | Yes | Must be exactly `1`. |
 | `name` | string | No | Project name. ArbDraw truncates imported names to 120 characters. |
+| `AWG` | object | No | AWG playback settings. `frequencyHz` or `periodSeconds` may specify the AWG frequency; only one is required. |
 | `waveform` | object | Yes | Waveform metadata and sample values. |
 
 Unknown top-level fields are ignored.
@@ -73,6 +77,8 @@ Unknown top-level fields are ignored.
 All waveform numbers use canonical units. UI display prefixes such as mV, kHz, and µs are not stored in the project JSON.
 
 ## Authoritative and derived values
+
+`AWG.frequencyHz` and `AWG.periodSeconds` describe the AWG playback frequency and are linked values. If `AWG` is absent, or neither value is present, the importer warns that the file uses the older format and falls back to `waveform.frequencyHz`. A command-line or bridge frequency option overrides the JSON AWG setting.
 
 Treat these fields as authoritative:
 

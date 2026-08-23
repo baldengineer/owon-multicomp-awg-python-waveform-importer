@@ -1,4 +1,5 @@
 import json
+from argparse import Namespace
 from importlib.resources import files
 
 import pytest
@@ -29,6 +30,27 @@ def test_in_memory_loader_and_file_loader_share_validation(tmp_path):
     assert awg_import.load_arbdraw_json(path, cfg).values == awg_import.waveform_from_document(document(), cfg).values
 
 
+def test_awg_frequency_comes_from_awg_settings():
+    project = document()
+    project["AWG"] = {"frequencyHz": 6000.0}
+    waveform = awg_import.waveform_from_document(project, config())
+    assert waveform.frequency_hz == 1000.0
+    assert waveform.awg_frequency_hz == 6000.0
+
+
+def test_awg_period_is_converted_to_frequency():
+    project = document()
+    project["AWG"] = {"periodSeconds": 1 / 6000.0}
+    waveform = awg_import.waveform_from_document(project, config())
+    assert waveform.awg_frequency_hz == pytest.approx(6000.0)
+
+
+def test_old_format_warns_and_uses_waveform_frequency():
+    with pytest.warns(UserWarning, match="older format"):
+        waveform = awg_import.waveform_from_document(document(), config())
+    assert waveform.awg_frequency_hz == waveform.frequency_hz == 1000.0
+
+
 def test_public_modules_and_packaged_defaults_are_importable():
     from arbdraw_bridge_adapter import send_waveform as imported_sender
 
@@ -45,6 +67,25 @@ def test_missing_or_invalid_packaged_defaults_fail_closed(monkeypatch):
     monkeypatch.setattr(awg_import, "load_defaults", invalid_defaults)
     with pytest.raises(RuntimeError, match="Packaged OWON defaults are unavailable"):
         arbdraw_bridge_adapter._defaults()
+
+
+@pytest.mark.parametrize(("enable", "disable", "expected"), [
+    (True, False, True),
+    (False, True, False),
+])
+def test_output_control_without_file(monkeypatch, capsys, enable, disable, expected):
+    calls = []
+    monkeypatch.setattr(awg_import, "parse_args", lambda: Namespace(
+        defaults_file="defaults.toml", visa_timeout_ms=1234, list_resources=False,
+        idn=None, output=None, waveform_file=None,
+        resource="USB0::INSTR", channel=2, disable_output=disable,
+        enable_output=enable,
+    ))
+    monkeypatch.setattr(awg_import, "set_output_state", lambda *args: calls.append(args))
+
+    assert awg_import.main() == 0
+    assert calls == [("USB0::INSTR", 1234, 2, expected)]
+    assert f"Channel 2 output: {'ON' if expected else 'OFF'}" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("change", [

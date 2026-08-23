@@ -286,8 +286,10 @@ when the AWG is power-cycled.
 JSON voltage values are normalized into the AWG's unsigned 14-bit bulk format using
 `lowVoltage` as code `0` and `highVoltage` as code `16383`. The importer configures
 the selected channel's amplitude and offset from those levels. It reports
-`sampleRateMSa` as the sample rate and sets the AWG frequency from the JSON
-`frequencyHz` value, unless overridden on the command line or in a local profile. The
+`sampleRateMSa` as the sample rate and sets the AWG frequency from the JSON `AWG`
+section's `frequencyHz` or `periodSeconds` value, unless overridden on the command line.
+Older files without those AWG settings warn and fall back to the
+waveform section's `frequencyHz`. The
 output is kept off throughout the import. The importer locks the front panel while uploading, storing, selecting, and
 configuring the waveform, then unlocks it when finished. Its cleanup path also unlocks
 the panel if an import command fails.

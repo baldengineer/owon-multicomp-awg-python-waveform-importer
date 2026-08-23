@@ -55,7 +55,7 @@ def send_waveform(request: dict[str, Any]) -> dict[str, Any]:
     config = awg_import.Config.from_defaults({**_defaults(), "timeout_ms": timeout})
     waveform = awg_import.waveform_from_document(document, config)
     payload = awg_import.encode_dab(waveform, config)
-    frequency = waveform.frequency_hz if options.get("frequency_hz") is None else _number(options["frequency_hz"], "frequency_hz", positive=True)
+    frequency = waveform.awg_frequency_hz if options.get("frequency_hz") is None else _number(options["frequency_hz"], "frequency_hz", positive=True)
     amplitude = waveform.amplitude_vpp if options.get("amplitude_vpp") is None else _number(options["amplitude_vpp"], "amplitude_vpp", positive=True)
     offset = waveform.offset_voltage if options.get("offset_voltage") is None else _number(options["offset_voltage"], "offset_voltage")
     result = awg_import.upload_waveform(resource, timeout, waveform, payload, slot if persist else None, channel, enable, amplitude, offset, frequency, config)
